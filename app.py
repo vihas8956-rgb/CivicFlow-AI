@@ -12,6 +12,7 @@ from database import (
     save_complaint,
     update_complaint_status,
 )
+from complaint_classifier import classify_with_fallback
 
 senior_voice_component = components.declare_component(
     "civicflow_senior_voice",
@@ -38,7 +39,7 @@ DEPARTMENT_MAP = {
 }
 
 
-def classify_complaint(description):
+def classify_complaint_by_rules(description):
     text = description.lower()
     rules = [
         ("Garbage and Sanitation", (
@@ -85,6 +86,14 @@ def classify_complaint(description):
         if any(keyword in text for keyword in keywords):
             return category
     return "Other Public Issue"
+
+
+def classify_complaint_with_confidence(description):
+    return classify_with_fallback(description, classify_complaint_by_rules)
+
+
+def classify_complaint(description):
+    return classify_complaint_with_confidence(description)[0]
 
 
 def recommend_department(category):
@@ -379,7 +388,9 @@ with register_tab:
         placeholder="Example: A burst water pipe is flooding the street near Gandhi Nagar...",
     )
 
-    detected_category = classify_complaint(description)
+    detected_category, category_confidence, classifier_source = (
+        classify_complaint_with_confidence(description)
+    )
     detected_priority = detect_priority(description)
     category_index = CATEGORIES.index(detected_category)
 
@@ -390,8 +401,15 @@ with register_tab:
     )
 
     m1, m2 = st.columns(2)
-    m1.info(f"🤖 Detected category: **{detected_category}**")
+    m1.info(
+        f"🤖 Detected category: **{detected_category}** "
+        f"({classifier_source}; {category_confidence:.0%} confidence)"
+    )
     m2.info(f"⚡ Detected priority: **{detected_priority}**")
+    st.caption(
+        "Category detection uses a local scikit-learn TF-IDF and "
+        "Logistic Regression model. Complaint text is not sent to an external service."
+    )
     st.success(
         f"🏢 Recommended department: **{recommend_department(category)}**"
     )
@@ -636,7 +654,7 @@ with future_tab:
     )
     st.markdown(
         """
-        - **Real AI/LLM classification** for understanding and categorizing complaints
+        - **Advanced LLM classification** for deeper complaint understanding
         - **Citizen login** with **OTP verification**
         - **Email/SMS notifications** for complaint updates
         - **Map integration** for locating civic issues
